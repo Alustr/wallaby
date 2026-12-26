@@ -210,8 +210,8 @@ jobs:
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
       with:
-        name: Selenium Logs Selenium 4 Linux
-        path: ./selenium-4-linux.log
+        name: Selenium Logs Selenium 4 Linux (Elixir ${{matrix.elixir-otp.elixir}})
+        path: ./selenium-v4-${{matrix.elixir-otp.elixir}}.log
 
   selenium-v4-mac:
     name: Selenium v4 macOS
@@ -251,4 +251,4 @@ jobs:
       if: always()
       with:
         name: Selenium Logs Selenium 4 Mac
-        path: ./selenium-4-mac.log
+        path: ./selenium-mac.log

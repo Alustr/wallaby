@@ -31,6 +31,20 @@ defmodule Wallaby.Driver.LogStore do
     Agent.get(log_store, fn map -> Map.get(map, session) end)
   end
 
+  @doc """
+  Deletes the stored logs for a session.
+  """
+  def delete_logs(session, log_store \\ __MODULE__)
+
+  def delete_logs(session, log_store) when is_binary(session) do
+    case GenServer.whereis(log_store) do
+      nil -> :ok
+      _pid -> Agent.update(log_store, &Map.delete(&1, session))
+    end
+  end
+
+  def delete_logs(_session, _log_store), do: :ok
+
   defp unique_logs(old_logs, new_logs) do
     union = new_logs -- old_logs
     {union, old_logs ++ union}

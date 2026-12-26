@@ -1,9 +1,11 @@
 defmodule Wallaby.SeleniumTest do
   use Wallaby.HttpClientCase, async: true
 
+  alias Wallaby.Element
   alias Wallaby.Selenium
   alias Wallaby.Session
   alias Wallaby.TestSupport.JSONWireProtocolResponses
+  alias Wallaby.TestSupport.TestWorkspace
 
   describe "start_session/1" do
     test "starts a selenium session with remote_url", %{bypass: bypass} do
@@ -73,6 +75,50 @@ defmodule Wallaby.SeleniumTest do
 
       assert :ok = Selenium.end_session(session)
     end
+  end
+
+  describe "send_keys/2 with a local file" do
+    test "uploads an in-memory zip without leaving zip files in the temp directory", %{
+      bypass: bypass
+    } do
+      path = Path.join(TestWorkspace.mkdir!(), "upload.txt")
+      File.write!(path, "hello")
+      tmp_zips_before = tmp_zip_files()
+
+      session_id = "abc123"
+      session_url = bypass_url(bypass, "/session/#{session_id}")
+
+      element = %Element{
+        id: "element1",
+        session_url: session_url,
+        url: "#{session_url}/element/element1",
+        driver: Selenium
+      }
+
+      Bypass.expect(bypass, "POST", "/session/#{session_id}/file", fn conn ->
+        conn = parse_body(conn)
+        assert %{"file" => encoded_zip} = conn.body_params
+
+        assert {:ok, [{~c"upload.txt", "hello"}]} =
+                 encoded_zip |> Base.decode64!() |> :zip.unzip([:memory])
+
+        send_json_resp(conn, 200, %{"status" => 0, "value" => "/remote/upload.txt"})
+      end)
+
+      Bypass.expect(bypass, "POST", "/session/#{session_id}/element/element1/value", fn conn ->
+        send_json_resp(conn, 200, %{"status" => 0, "value" => nil})
+      end)
+
+      assert {:ok, nil} = Selenium.send_keys(element, [path])
+      assert MapSet.new(tmp_zip_files()) == tmp_zips_before
+    end
+  end
+
+  defp tmp_zip_files do
+    System.tmp_dir!()
+    |> Path.join("*.zip")
+    |> Path.wildcard()
+    |> MapSet.new()
   end
 
   defp build_session(remote_url) do

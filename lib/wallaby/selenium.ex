@@ -367,27 +367,14 @@ defmodule Wallaby.Selenium do
     }
   end
 
-  # Create a zip file containing our local file
-  defp create_zipfile(zipfile, filename) do
-    {:ok, ^zipfile} =
-      :zip.create(
-        zipfile,
-        [String.to_charlist(Path.basename(filename))],
-        cwd: String.to_charlist(Path.dirname(filename))
-      )
+  # Create an in-memory zip file containing our local file
+  defp make_file(filename) do
+    file = String.to_charlist(Path.basename(filename))
+    dirname = String.to_charlist(Path.dirname(filename))
 
-    zipfile
-  end
+    {:ok, {_name, zipfile}} = :zip.create(~c"upload.zip", [file], [:memory, cwd: dirname])
 
-  @binread_arg if Version.parse!(System.version()).minor >= 13, do: :eof, else: :all
-
-  # Base64 encode the zipfile for transfer to remote Selenium
-  defp encode_zipfile(zipfile) do
-    File.open!(zipfile, [:read, :raw], fn f ->
-      f
-      |> IO.binread(@binread_arg)
-      |> Base.encode64()
-    end)
+    Base.encode64(zipfile)
   end
 
   defp local_file?(file) do
@@ -400,20 +387,6 @@ defmodule Wallaby.Selenium do
     keys
     |> KeyCodes.chars()
     |> IO.iodata_to_binary()
-  end
-
-  # Makes an uploadable file for JSONWireProtocol
-  defp make_file(filename) do
-    System.tmp_dir!()
-    |> Path.join("#{random_filename()}.zip")
-    |> String.to_charlist()
-    |> create_zipfile(filename)
-    |> encode_zipfile()
-  end
-
-  # Generate a random filename
-  defp random_filename do
-    Base.encode32(:crypto.strong_rand_bytes(20))
   end
 
   # Uploads a local file to remote Selenium server

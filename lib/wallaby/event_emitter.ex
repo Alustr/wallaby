@@ -1,14 +1,13 @@
-defmodule EventEmitter do
+defmodule Wallaby.EventEmitter do
   @moduledoc false
   # This module offers telemetry style event emission for testing purposes.
 
   # If you'd like to emit a message to the event stream, you can call `emit/1` from your
-  # implementation code. This is macro, and will not result in any AST injection when not being
-  # compiled in the test env.
+  # implementation code. When the emitter process is not running, emitting is a no-op.
 
   # ```elixir
   # defmodule ImplMod do
-  #   use EventEmitter, :emitter
+  #   use Wallaby.EventEmitter, :emitter
 
   #   def implementation do
   #     # some logic
@@ -27,10 +26,10 @@ defmodule EventEmitter do
 
   # ```elixir
   # defmodule TestMod do
-  #   use EventEmitter, :receiver
+  #   use Wallaby.EventEmitter, :receiver
 
   #   test "some test" do
-  #     EventEmitter.add_handler(self())
+  #     Wallaby.EventEmitter.add_handler(self())
 
   #     # some tricky asynchronous code
 
@@ -39,12 +38,12 @@ defmodule EventEmitter do
   # end
   # ```
 
-  # You can use EventEmitter by starting it in your test helper.
+  # You can use Wallaby.EventEmitter by starting it in your test helper.
 
   # ```elixir
   # # test_helper.exs
 
-  # EventEmitter.start_link([])
+  # Wallaby.EventEmitter.start_link([])
 
   # ExUnit.start()
   # ```
@@ -58,13 +57,13 @@ defmodule EventEmitter do
 
   def emitter do
     quote do
-      import EventEmitter, only: [emit: 1]
+      import Wallaby.EventEmitter, only: [emit: 1]
     end
   end
 
   def receiver do
     quote do
-      import EventEmitter, only: [await: 3]
+      import Wallaby.EventEmitter, only: [await: 3]
     end
   end
 
@@ -72,13 +71,10 @@ defmodule EventEmitter do
     apply(__MODULE__, which, [])
   end
 
-  defmacro emit(event) do
-    if Mix.env() == :test do
-      quote do
-        EventEmitter.emit_event(unquote(event))
-      end
-    else
-      nil
+  def emit(event) do
+    case Process.whereis(__MODULE__) do
+      nil -> :ok
+      _pid -> GenServer.cast(__MODULE__, {:event, event})
     end
   end
 
@@ -95,7 +91,6 @@ defmodule EventEmitter do
   end
 
   def add_handler(pid), do: GenServer.call(__MODULE__, {:add_handler, pid})
-  def emit_event(event), do: GenServer.cast(__MODULE__, {:event, event})
 
   @impl GenServer
   def init(_) do
