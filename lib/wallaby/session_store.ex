@@ -1,8 +1,9 @@
 defmodule Wallaby.SessionStore do
   @moduledoc false
   use GenServer
-  use EventEmitter, :emitter
+  use Wallaby.EventEmitter, :emitter
 
+  alias Wallaby.Driver.LogStore
   alias Wallaby.WebdriverClient
 
   def start_link(opts \\ []) do
@@ -75,25 +76,52 @@ defmodule Wallaby.SessionStore do
         :ok
     end
 
+    LogStore.delete_logs(session.session_url)
+
     {:reply, :ok, state}
   end
 
   def handle_info({:DOWN, ref, :process, pid, _reason}, state) do
-    [session] =
+    sessions =
       :ets.select(state.ets_table, [
         {{{:"$1", :_, :_}, :"$4"}, [{:==, :"$1", ref}], [:"$4"]}
       ])
 
-    WebdriverClient.delete_session(session)
+    case sessions do
+      [session] ->
+        :ets.delete(state.ets_table, {ref, session.id, pid})
+        LogStore.delete_logs(session.session_url)
+        emit(%{module: __MODULE__, name: :DOWN, metadata: %{monitored_session: session}})
+        delete_session_async(session)
 
-    :ets.delete(state.ets_table, {ref, session.id, pid})
+        {:noreply, state}
 
-    emit(%{module: __MODULE__, name: :DOWN, metadata: %{monitored_session: session}})
-
-    {:noreply, state}
+      [] ->
+        {:noreply, state}
+    end
   end
 
   defp delete_sessions({_, session}) do
-    WebdriverClient.delete_session(session)
+    delete_session(session)
   end
+
+  defp delete_session_async(session) do
+    if Process.whereis(Wallaby.TaskSupervisor) do
+      start_delete_task(session)
+    else
+      delete_session(session)
+    end
+  end
+
+  defp start_delete_task(session) do
+    start_child = fn -> delete_session(session) end
+
+    case Task.Supervisor.start_child(Wallaby.TaskSupervisor, start_child) do
+      {:ok, _pid} -> :ok
+      {:error, _reason} -> delete_session(session)
+    end
+  end
+
+  defp delete_session(%{driver: nil} = session), do: WebdriverClient.delete_session(session)
+  defp delete_session(%{driver: driver} = session), do: driver.end_session(session)
 end

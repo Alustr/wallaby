@@ -1,10 +1,8 @@
 defmodule Wallaby.Chrome.Chromedriver.ReadinessChecker do
   @moduledoc false
 
-  alias WebDriverClient.Config
-  alias WebDriverClient.ServerStatus
-
   @type url :: String.t()
+  @default_request_opts [hackney: [pool: :wallaby_pool]]
 
   @spec wait_until_ready(url, non_neg_integer()) :: :ok
   def wait_until_ready(base_url, delay \\ 200)
@@ -18,34 +16,22 @@ defmodule Wallaby.Chrome.Chromedriver.ReadinessChecker do
   end
 
   @spec ready?(url) :: boolean
-  defp ready?(base_url) do
-    base_url
-    |> build_config()
-    |> WebDriverClient.fetch_server_status()
-    |> case do
-      {:ok, %ServerStatus{ready?: true}} -> true
-      _ -> false
+  def ready?(base_url) when is_binary(base_url) do
+    url = String.trim_trailing(base_url, "/") <> "/status"
+
+    case HTTPoison.get(url, [{"Accept", "application/json"}], request_opts()) do
+      {:ok, %HTTPoison.Response{status_code: 200, body: body}} ->
+        case Jason.decode(body) do
+          {:ok, %{"value" => %{"ready" => true}}} -> true
+          _ -> false
+        end
+
+      _ ->
+        false
     end
   end
 
-  # @spec build_config(url) :: Config.t()
-  def build_config(base_url) do
-    # Chromedriver responds to the status endpoint check in w3c
-    # protocol.
-    Config.build(base_url,
-      protocol: :w3c,
-      http_client_options: hackney_options()
-    )
-  end
-
-  @default_httpoison_options [hackney: [pool: :wallaby_pool]]
-
-  # The :hackney_options key in the environment is misnamed. These
-  # are actually the options as they're passed to HTTPoison.
-  @spec hackney_options() :: list
-  defp hackney_options do
-    :wallaby
-    |> Application.get_env(:hackney_options, @default_httpoison_options)
-    |> Keyword.get(:hackney, [])
+  defp request_opts do
+    Application.get_env(:wallaby, :hackney_options, @default_request_opts)
   end
 end

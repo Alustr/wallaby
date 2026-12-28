@@ -143,7 +143,6 @@ defmodule Wallaby.Chrome do
   @doc false
   def init(_) do
     children = [
-      Wallaby.Driver.LogStore,
       {PartitionSupervisor,
        child_spec: Wallaby.Chrome.Chromedriver,
        name: Wallaby.Chromedrivers,
@@ -226,12 +225,19 @@ defmodule Wallaby.Chrome do
           ["C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"]
       end
 
-    chrome_path =
+    configured_binary =
       :wallaby
       |> Application.get_env(:chromedriver, [])
-      |> Keyword.get(:binary, [])
+      |> Keyword.get(:binary)
 
-    [Path.expand(chrome_path) | default_chrome_paths]
+    configured_paths =
+      if is_binary(configured_binary) do
+        [Path.expand(configured_binary)]
+      else
+        []
+      end
+
+    (configured_paths ++ default_chrome_paths)
     |> Enum.find_value(&System.find_executable/1)
     |> case do
       path when is_binary(path) ->
@@ -380,7 +386,13 @@ defmodule Wallaby.Chrome do
   @doc false
   def end_session(%Wallaby.Session{} = session, opts \\ []) do
     end_session_fn = Keyword.get(opts, :end_session_fn, &WebdriverClient.delete_session/1)
-    end_session_fn.(session)
+
+    try do
+      end_session_fn.(session)
+    after
+      Wallaby.Driver.LogStore.delete_logs(session.session_url)
+    end
+
     :ok
   end
 

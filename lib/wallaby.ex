@@ -26,19 +26,19 @@ defmodule Wallaby do
 
   @doc false
   def start(_type, _args) do
-    import Supervisor.Spec, warn: false
-
     case driver().validate() do
       :ok -> :ok
       {:error, exception} -> raise exception
     end
 
     children = [
+      {Task.Supervisor, name: Wallaby.TaskSupervisor},
       {driver(), [name: Wallaby.Driver.Supervisor]},
       :hackney_pool.child_spec(:wallaby_pool,
         timeout: 15_000,
         max_connections: System.schedulers_online()
       ),
+      Wallaby.Driver.LogStore,
       {Wallaby.SessionStore, [name: Wallaby.SessionStore]}
     ]
 
